@@ -40,6 +40,7 @@ try:
         gsheetsdb.query.parse_sql = _patched_parse
 except (ImportError, AttributeError):
     pass
+from robot import send_record
 import requests, json, logging
 import streamlit as st
 import pandas as pd
@@ -72,13 +73,7 @@ def send_message(message: str, type = None):
 
 
 def upload_record(name: str, record: str):
-    data = {"msgtype": "text", "text": {"content": record}}
-    response = requests.post(dingtalk_url, json=data, timeout=(5, 15))
-    response.raise_for_status()
-    result = response.json()
-    if not isinstance(result, dict) or result.get("errcode", result.get("code")) not in (0, "0"):
-        raise ValueError("机器人未确认收到记录")
-    return result
+    return send_record(dingtalk_url, name, record, st.secrets.get("DINGTALK_KEYWORD", ""))
 
 
 # Create a connection object.

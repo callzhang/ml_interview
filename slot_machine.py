@@ -8,6 +8,7 @@ import streamlit as st
 from score_v2 import evaluate
 from grading import grade
 from utils import get_db, upload_record
+from robot import DeliveryError
 
 PRACTICE_SEED = 42
 EXAM_SEED = int(st.secrets.get("EXAM_SEED", 20261218))
@@ -130,17 +131,20 @@ def show_report(report, marks, *, formal):
 
 
 def build_record(report, marks, source, digest):
-    return (f"# {myname} · 正式评测 V2.1\n试卷 {report.fingerprint} · 代码 {digest[:12]} · {report.games} 局\n"
-            f"{marks}\n每百次收益 {report.coins_per_100:.1f} 枚，60 分基准 {report.reference_per_100:.1f} 枚\n"
+    return (f"# 新的算法提交（{myname}）\n\n## 平均成绩 · 正式评测 V2.1\n试卷 {report.fingerprint} · 代码 {digest[:12]} · {report.games} 局\n"
+            f"{marks}\n\n## 游戏记录\n每百次收益 {report.coins_per_100:.1f} 枚，60 分基准 {report.reference_per_100:.1f} 枚\n"
             f"{report}\n\n## 策略代码\n```python\n{source}\n```\n")
 
 
 def deliver(submission):
     try:
         upload_record(myname, submission["record"])
+    except DeliveryError as exc:
+        submission["error"] = str(exc)
     except Exception as exc:
-        submission["error"] = type(exc).__name__
+        submission["error"] = f"提交异常（{type(exc).__name__}），送达状态未知"
     else:
+        submission.pop("error", None)
         submission["sent"] = True
 
 
@@ -200,7 +204,7 @@ if submit and trial and not current:
 if current:
     show_report(last["report"], last["marks"], formal=True)
     if not last["sent"]:
-        st.warning(f"未收到机器人确认（{last.get('error', '未知异常')}）。请下载记录并核对是否送达。重试只会重发原记录。")
+        st.warning(f"评测已完成。{last.get('error', '送达状态未知')}。请下载记录并核对群消息，重试不会重新评分。")
         if st.button("重试发送原记录"):
             deliver(last)
             st.rerun()

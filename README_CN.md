@@ -4,7 +4,7 @@
 
 ## 从旧项目升级
 
-将本目录的内容放在仓库根目录，入口保持为 `slot_machine.py`。至少同时更新 `slot_machine.py`、`score_v2.py`、`grading.py`、`utils.py`、`requirements.txt`。保留原来的 Secrets。推荐使用 Python 3.12。
+将本目录的内容放在仓库根目录，入口保持为 `slot_machine.py`。至少同时更新 `slot_machine.py`、`score_v2.py`、`grading.py`、`robot.py`、`utils.py`、`requirements.txt`。保留原来的 Secrets。推荐使用 Python 3.12。
 
 ```bash
 python -m pip install -r requirements.txt
@@ -16,6 +16,7 @@ python -m streamlit run slot_machine.py
 ```toml
 public_gsheets_url = "替换为原表格地址"
 DINGTALK_ROBOT_URL = "替换为原机器人地址"
+# DINGTALK_KEYWORD = "群机器人设置的自定义关键词"
 ```
 
 表格列为「姓名」「访问码」「截止日期」，兼容「截止时间」。访问码按文本保存。截止日当天仍可使用。默认正式卷（20261218）和试跑卷（42）内置满分标准，无需配置新字段。
@@ -36,6 +37,8 @@ python calibrate.py /path/to/MyPlay_planning.py --seed 8675319
 2. 试跑 48 局，每个组合 4 局。试跑不会发送消息。修改代码后需要重新试跑。切换访问码清空当前答题状态。
 3. 点击正式提交后重新评测 768 局，每个组合 64 局。所有有效成绩均会连同代码发送到原钉钉机器人。不再提前淘汰，也没有最低提交分。界面可下载 Markdown 记录。
 4. 若机器人未确认送达，页面允许重发原记录，不重新计分。超时后可能已经送达，重试前先核对。保留最近一次正式结果的范围为当前会话，不跨会话去重或限制考试次数。刷新或切换访问码前先保存记录。
+
+消息保留旧标题「新的算法提交（姓名）」。若群机器人设置了其他关键词，可在 Secrets 配置 `DINGTALK_KEYWORD`，缺失时自动补在消息开头。页面只显示 HTTP 状态、机器人错误码和可识别的原因。超时或回执格式异常时应先核对群内记录，避免重复发送。
 
 ## 如何看成绩
 
