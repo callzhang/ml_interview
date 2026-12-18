@@ -6,16 +6,22 @@ import pandas as pd
 import streamlit as st
 
 from score_v2 import evaluate
+from grading import grade
 from utils import get_db, upload_record
 
 PRACTICE_SEED = 42
 EXAM_SEED = int(st.secrets.get("EXAM_SEED", 20261218))
+EXAM_STANDARD = st.secrets.get("EXAM_STANDARD")
 if EXAM_SEED < 0 or EXAM_SEED == PRACTICE_SEED:
     st.error("请将 EXAM_SEED 设为非负整数，且与试跑种子 42 不同。")
     st.stop()
 
+if EXAM_SEED != 20261218 and not EXAM_STANDARD:
+    st.error("当前正式卷缺少满分标准，请联系管理员用 calibrate.py 生成 EXAM_STANDARD。")
+    st.stop()
+
 st.title('老虎机策略挑战')
-st.caption('算法工程师在线测试 · V2')
+st.caption('算法工程师在线测试 · V2.1')
 if 'db' not in st.session_state:
     db = get_db()
     st.session_state['db'] = db
@@ -93,8 +99,9 @@ def run_exam(source, *, formal):
         cls = scope.get("MyPlay")
         if not isinstance(cls, type) or not callable(getattr(cls, "play", None)):
             raise ValueError("请定义 MyPlay 类和 play(self) 方法。")
-        return evaluate(cls, seed=EXAM_SEED if formal else PRACTICE_SEED,
-                        repeats=64 if formal else 4, on_progress=progress)
+        report = evaluate(cls, seed=EXAM_SEED if formal else PRACTICE_SEED,
+                          repeats=64 if formal else 4, on_progress=progress)
+        return report, grade(report, EXAM_STANDARD if formal else None)
     except Exception as exc:
         st.error(f"评测未完成。{type(exc).__name__} · {exc}")
         return None
@@ -102,24 +109,29 @@ def run_exam(source, *, formal):
         bar.empty()
 
 
-def show_report(report, *, formal):
+def show_report(report, marks, *, formal):
     st.subheader("正式成绩" if formal else "试跑结果")
     left, middle, right = st.columns(3)
-    left.metric("每百次增益", f"{report.gain:+,.1f}")
-    middle.metric("策略收益 / 百次", f"{report.coins_per_100:,.1f}")
-    right.metric("基准收益 / 百次", f"{report.reference_per_100:,.1f}")
+    left.metric("综合成绩" if formal else "试跑估分", f"{marks.score:.2f} / 100")
+    middle.metric("每百次收益", f"{report.coins_per_100:,.1f}")
+    right.metric("较 60 分基准", f"{report.gain:+,.1f} 枚")
     if formal:
-        st.caption(f"共 {report.games} 局。平均增益的近似 95% 置信区间为 "
+        st.caption(f"共 {report.games} 局。相对 60 分基准，每百次金币增益的近似 95% 置信区间为 "
                    f"[{report.low:+.1f}, {report.high:+.1f}] 枚。")
     else:
-        st.caption("试跑仅用于调试，每种分布和局长组合只测 4 局。正式成绩可能不同。")
-    st.table(pd.DataFrame([report.by_family], index=["每百次增益"]).round(1))
-    st.caption(f"去掉最强场景后的平均增益为 {report.without_best:+.1f} 枚，仅供复盘。")
+        st.caption("每种分布和局长组合只试跑 4 局，正式成绩另算。")
+    st.table(pd.DataFrame({
+        "分场景成绩": marks.points,
+        "每百次收益": dict(zip(marks.points, report.player_means)),
+        "满分参考收益": dict(zip(marks.points, marks.targets)),
+        "与满分参考差值": marks.margins,
+    }).round(2))
+    st.caption("每种场景最多 100 分。收益差值保留超过满分参考的部分，单位为每百次金币。")
 
 
-def build_record(report, source, paper, digest):
-    return (f"# {myname} · 正式评测 V2\n试卷 {paper} · 代码 {digest[:12]} · {report.games} 局\n"
-            f"每百次收益 {report.coins_per_100:.1f} 枚，基准 {report.reference_per_100:.1f} 枚\n"
+def build_record(report, marks, source, digest):
+    return (f"# {myname} · 正式评测 V2.1\n试卷 {report.fingerprint} · 代码 {digest[:12]} · {report.games} 局\n"
+            f"{marks}\n每百次收益 {report.coins_per_100:.1f} 枚，60 分基准 {report.reference_per_100:.1f} 枚\n"
             f"{report}\n\n## 策略代码\n```python\n{source}\n```\n")
 
 
@@ -137,18 +149,20 @@ st.markdown("""
 每局有 **120、400 或 1000** 次机会。每台机器的收益为 0 到 100 的整数，首次选择时揭晓，此后保持不变。
 同一局的不同机器独立同分布。各局可能采用均匀、泊松、指数或稀有高奖分布。策略事先不知道本局的分布和参数。
 
-请最大化平均每百次的金币收益。每步调用一次 `self.casino.play_machine(machine_id)`，
+请争取在四种分布下都取得尽可能高的每百次收益。每步调用一次 `self.casino.play_machine(machine_id)`，
 编号从 0 到 `self.total_play - 1`。系统会为每局重新创建 `MyPlay`，并调用 `play()` 共 `total_play` 次。
 """)
 with st.expander("评分方式与可用的基类"):
-    st.write("基准先探索 15% 的不同机器，再使用其中收益最高的一台。双方按首次探索顺序获得相同的机器收益序列。"
-             "每局用收益差乘 100 再除以局长，12 种分布和局长组合等权。正值代表领先，负值代表落后。")
+    st.write("每种分布先按局长折算为每百次收益，再对各局取平均。试遍所有机器为 0 分，"
+             "先探索 15% 再重复选择最优机器为 60 分，达到滚动规划参考答案的收益为 100 分。"
+             "两段之间线性计分，每个场景限制在 0 到 100 分，四个场景等权。")
+    st.write("考生和参考策略按探索顺序获得相同的新机器收益。试跑与正式评测使用不同试卷。")
     st.write("只使用本局观察到的收益和剩余次数做决策。若使用随机策略，建议自行固定随机种子。")
     st.code(sample_code, language="python")
 
 source = st.text_area("策略代码", starter, key="answer", height=280)
 digest = sha256(source.encode()).hexdigest()
-paper = sha256(f"V2-{EXAM_SEED}".encode()).hexdigest()[:10]
+paper = sha256(f"V2.1-{EXAM_SEED}-{EXAM_STANDARD}".encode()).hexdigest()[:12]
 identity = (key, str(myname), digest, paper)
 state = st.session_state
 trial = state.get("trial")
@@ -161,11 +175,11 @@ if st.button("试跑策略 · 48 局", type="primary"):
     trial = None
     result = run_exam(source, formal=False)
     if result is not None:
-        trial = {"identity": identity, "report": result}
+        trial = {"identity": identity, "report": result[0], "marks": result[1]}
         state["trial"] = trial
 
 if trial:
-    show_report(trial["report"], formal=False)
+    show_report(trial["report"], trial["marks"], formal=False)
 
 st.divider()
 st.subheader("正式提交")
@@ -176,14 +190,15 @@ submit = st.button("提交策略并正式评测", disabled=not trial or current)
 if submit and trial and not current:
     result = run_exam(source, formal=True)
     if result is not None:
-        last = {"identity": identity, "report": result, "sent": False,
-                "record": build_record(result, source, paper, digest)}
+        report, marks = result
+        last = {"identity": identity, "report": report, "marks": marks, "sent": False,
+                "record": build_record(report, marks, source, digest)}
         state["submission"] = last
         deliver(last)
         st.rerun()
 
 if current:
-    show_report(last["report"], formal=True)
+    show_report(last["report"], last["marks"], formal=True)
     if not last["sent"]:
         st.warning(f"未收到机器人确认（{last.get('error', '未知异常')}）。请下载记录并核对是否送达。重试只会重发原记录。")
         if st.button("重试发送原记录"):

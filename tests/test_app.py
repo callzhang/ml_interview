@@ -13,7 +13,7 @@ class Workflow(unittest.TestCase):
         with patch("requests.sessions.Session.request", side_effect=AssertionError("offline")), \
              patch("requests.post") as post:
             at = AppTest.from_file(str(APP), default_timeout=90)
-            at.secrets.update(public_gsheets_url="mock", DINGTALK_ROBOT_URL="mock", EXAM_SEED=55)
+            at.secrets.update(public_gsheets_url="mock", DINGTALK_ROBOT_URL="mock")
             import pandas as pd
             at.session_state["db"] = pd.DataFrame([
                 {"姓名": x, "访问码": x, "截止日期": date(2099, 1, 1)} for x in ("testA", "testB")
@@ -43,6 +43,10 @@ class Workflow(unittest.TestCase):
             self.assertIn("testA", first)
             self.assertIn("# edited", first)
             self.assertIn("768 局", first)
+            score = at.session_state["submission"]["marks"].score
+            self.assertIn(f"综合成绩 {score:.2f} / 100", first)
+            self.assertEqual(at.metric[3].value, f"{score:.2f} / 100")
+            self.assertIn("满分参考收益", at.table[1].value.columns)
             self.assertFalse(at.session_state["submission"]["sent"])
             self.assertLess(at.session_state["submission"]["report"].gain, 0)
             post.return_value.json.return_value = {"errcode": 0}

@@ -3,7 +3,8 @@
 原项目已定义 MyPlay 后调用
     from score_v2 import evaluate
     report = evaluate(MyPlay, seed=42)
-    print(report)
+    from grading import grade
+    print(grade(report))
 
 协议沿用 MyPlay(casino, total_play)，每次 play() 恰好调用一次
 casino.play_machine(machine_id)。编号从 0 到 total_play-1。每局独立初始化。
@@ -11,6 +12,7 @@ seed 固定题目。若选手自行使用随机数，需另行固定策略的随
 评测器只返回报告。线上接收和发送由 slot_machine.py 负责。
 """
 from dataclasses import dataclass
+from hashlib import sha256
 from math import sqrt, isqrt
 from operator import index
 import numpy as np
@@ -82,6 +84,10 @@ class Report:
     low: float
     high: float
     by_family: dict
+    fingerprint: str
+    player_means: tuple
+    fixed_means: tuple
+    random_means: tuple
 
     @property
     def without_best(self):
@@ -105,12 +111,18 @@ def evaluate(player_factory, *, seed=42, repeats=64, on_progress=None):
         raise ValueError("每个组合至少需要两局，建议使用 64 局以上")
     shape = (len(FAMILIES), len(HORIZONS), repeats)
     mine, ref = np.empty(shape), np.empty(shape)
+    # 指纹绑定分布、局长、样本数与实际收益序列，避免对其他试卷套用同一份标准。
+    digest = sha256(repr((FAMILIES, HORIZONS, repeats)).encode())
+    random_rewards = np.empty(shape)
     tasks = []
     for f, name in enumerate(FAMILIES):
         for h, n in enumerate(HORIZONS):
             rng = np.random.default_rng([seed, f, n])
             for j in range(repeats):
                 tape = _draw(rng, name, n)
+                digest.update(tape.astype("uint8").tobytes())
+                # 随机不重复地试遍所有机器，平均收益不受选择次序影响。
+                random_rewards[f, h, j] = 100 * int(tape.sum()) / n
                 ref[f, h, j] = 100 * _reference(tape) / n
                 tasks.append(((f, h, j), tape))
     # 混合场景顺序，避免策略仅凭局号判断分布。独立生成器不受选手随机调用影响。
@@ -125,7 +137,10 @@ def evaluate(player_factory, *, seed=42, repeats=64, on_progress=None):
     gain = float(diff.mean())
     return Report(seed, diff.size, float(mine.mean()), float(ref.mean()),
                   gain, gain - 1.96 * se, gain + 1.96 * se,
-                  {name: float(diff[f].mean()) for f, name in enumerate(FAMILIES)})
+                  {name: float(diff[f].mean()) for f, name in enumerate(FAMILIES)},
+                  digest.hexdigest()[:20],
+                  tuple(mine.mean(axis=(1, 2))), tuple(ref.mean(axis=(1, 2))),
+                  tuple(random_rewards.mean(axis=(1, 2))))
 
 
 # 以下仅为本地对照策略。选手的 MyPlay 无需继承这些类。
@@ -170,7 +185,9 @@ class Adaptive:
 
 if __name__ == "__main__":
     from functools import partial
+    from grading import grade
     for label, factory in [("探索 √n", Fixed), ("探索 10%", partial(Fixed, ratio=10)),
                            ("探索 15%", partial(Fixed, ratio=15)),
                            ("探索 20%", partial(Fixed, ratio=20)), ("自适应", Adaptive)]:
-        print(label, evaluate(factory), sep="\n")
+        report = evaluate(factory)
+        print(label, grade(report), report, sep="\n")
