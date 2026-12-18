@@ -1,3 +1,4 @@
+"""V1 旧版评分函数，仅供历史结果对照。在线入口现使用 score_v2.py。"""
 import numpy as np
 
 def stable_score(my_reward: float,
