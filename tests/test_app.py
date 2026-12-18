@@ -35,12 +35,15 @@ class Workflow(unittest.TestCase):
             post.assert_not_called()
             at.text_area[0].set_value(starter + "\n# edited").run()
             at.button[0].click().run()
-            post.return_value.json.return_value = {"errcode": 1}
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {"errcode": 310000, "errmsg": "keywords not in content"}
             at.button[1].click().run()
             self.assertFalse(at.exception)
             self.assertEqual(post.call_count, 1)
             first = post.call_args.kwargs["json"]["text"]["content"]
-            self.assertIn("testA", first)
+            self.assertTrue(first.startswith("# 新的算法提交（testA）"))
+            self.assertIn("310000", at.warning[0].value)
+            self.assertIn("关键词", at.warning[0].value)
             self.assertIn("# edited", first)
             self.assertIn("768 局", first)
             score = at.session_state["submission"]["marks"].score
