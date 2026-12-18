@@ -71,21 +71,14 @@ def send_message(message: str, type = None):
     return True
 
 
-def upload_record(name:str, record: str):
-    payload = {
-        'name': name,
-        'record': record
-    }
-    data = json.dumps({
-        "msgtype": "text",
-        "text": {
-            "content": record
-        }
-    })
-    res = requests.post(dingtalk_url, data=data, headers=headers)
-    assert res.status_code == 200, f'{res}, {res.text}'
-    file_key = res.json()
-    return file_key
+def upload_record(name: str, record: str):
+    data = {"msgtype": "text", "text": {"content": record}}
+    response = requests.post(dingtalk_url, json=data, timeout=(5, 15))
+    response.raise_for_status()
+    result = response.json()
+    if not isinstance(result, dict) or result.get("errcode", result.get("code")) not in (0, "0"):
+        raise ValueError("机器人未确认收到记录")
+    return result
 
 
 # Create a connection object.
@@ -101,7 +94,7 @@ def get_db():
         rows = rows.fetchall()
         df = pd.DataFrame(rows)
         st.session_state['db'] = df
-        logging.info(f'Updated db: \n{df}')
+        logging.info('Loaded %d accounts', len(df))
         return df
     except Exception as e:
         # Enhanced error handling for SQL parsing issues
@@ -117,7 +110,7 @@ def get_db():
                 rows = rows.fetchall()
                 df = pd.DataFrame(rows)
                 st.session_state['db'] = df
-                logging.info(f'Updated db with alternative query format: \n{df}')
+                logging.info('Loaded %d accounts', len(df))
                 return df
             except Exception as e2:
                 logging.error(f'Alternative query also failed: {e2}')

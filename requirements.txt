@@ -10,3 +10,4 @@ rich
 gsheetsdb
 streamlit==1.68.0
 pyarrow==19.0.1
+requests

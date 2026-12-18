@@ -1,28 +1,16 @@
-### ML Engineer Online Test
-[中文](README_CN.md)
+# ML Engineer Online Test · V2
 
-A server for online tests for ML Engineer candidates.
+[中文部署及评分说明](README_CN.md)
 
-> This task is inspired by reinforcement learning, but I simplified the task requirements when designing it, so that even students without a basic understanding of Reinforcement Learning can complete the task through basic probability and statistics. This makes the task easier to be solved but hard to be perfect, depending on the examiner's own choice.
+The Streamlit app keeps the original access-code sign-in and MyPlay interface. A 48-game practice run precedes a separate 768-game submission. Submitting sends the score and source code to the configured DingTalk robot. All valid scores are recorded, including negative ones.
 
-**Task:**
-A coding task to design a strategy to play casino slot machines.
+Use Python 3.12. Keep the existing Streamlit secrets for `public_gsheets_url` and `DINGTALK_ROBOT_URL`. The sheet uses 姓名, 访问码 and 截止日期. Optional `EXAM_SEED` defaults to 20261218. Pick one nonnegative integer other than 42 for each cohort and keep it constant.
 
-**Test objectives:**
-- Basic probability and statistics
-- Algorithm thinking: mathematically express practical tasks
-- Programming ability: convert to executable code.
-
-**Environment variable set up:**
-Create a.streamlit/secrets.tomlfile with the following contents:
-```
-public_gsheets_url = "xxx" # Public Google Sheet address for storing user information, with headers: name, access code, deadline
-FEISHU_ROBOT_URL = 'xxx' # Feishu robot address (optional)
-ERROR_ROBOT_URL = 'xxx' # Error group chat robot address
-DINGTALK_ROBOT_URL= 'xxx' # DingTalk group chat robot address
+```bash
+python -m pip install -r requirements.txt
+python -m streamlit run slot_machine.py
 ```
 
-**Start up the server**
-```bash 
-streamlit run slot_machine.py
-```
+The main score measures extra coins per 100 plays versus exploring 15% of distinct machines and then using the best observed one. Each of four reward families and three horizons receives the same weight. Zero means a tie. The diagnostic interval and breakdown do not affect the score. Scores cannot be compared directly with V1.
+
+Run `python score_v2.py` for offline examples and `python -m unittest discover -s tests -v` for the offline tests. The V1 score functions and examples are retained for historical comparison.
